@@ -51,6 +51,7 @@ import { Church, Payment, User, AppSettings, TabType, Distribution } from './typ
 import { INITIAL_CHURCHES, DEFAULT_SETTINGS, SPREADSHEET_COLUMNS, CATEGORY_LABELS } from './constants';
 import { auth, db } from './firebase';
 import { normalizeResortName, normalizeChurchName, getChurchIdentityKey, normalizePeriode } from './utils';
+import StatistikJemaat from './components/StatistikJemaat';
 import { 
   collection, 
   doc, 
@@ -3775,6 +3776,7 @@ const chartData = useMemo(() => {
           
           <NavHeader label={appSettings.menuMasterData} />
           <NavItem active={activeTab === 'gereja'} onClick={() => { setActiveTab('gereja'); setMobileSidebarOpen(false); }} icon={<Users size={20} />} label={appSettings.menuGereja} />
+          <NavItem active={activeTab === 'statistik'} onClick={() => { setActiveTab('statistik'); setMobileSidebarOpen(false); }} icon={<Database size={20} />} label="Statistik Jemaat" />
           <NavItem active={activeTab === 'periode'} onClick={() => { setActiveTab('periode'); setMobileSidebarOpen(false); }} icon={<Calendar size={20} />} label={appSettings.menuPeriode} />
 
           <NavHeader label={appSettings.menuPembayaran} />
@@ -3829,20 +3831,24 @@ const chartData = useMemo(() => {
               <Menu size={24} />
             </button>
             <div className="flex flex-col">
-              <h2 className="judul-h2 uppercase !text-sm lg:!text-xl truncate max-w-[150px] lg:max-w-none">{activeTab.toUpperCase()}</h2>
+              <h2 className="judul-h2 uppercase !text-sm lg:!text-xl truncate max-w-[150px] lg:max-w-none">{activeTab === 'statistik' ? 'STATISTIK JEMAAT' : activeTab.toUpperCase()}</h2>
               <div className="flex items-center space-x-1.5 mt-0.5">
                 <div className="w-1 h-1 lg:w-1.5 lg:h-1.5 rounded-full bg-gold-500 animate-pulse"></div>
                 <p className="text-[7px] lg:text-[9px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">Online</p>
               </div>
             </div>
-            <div className="hidden lg:block h-8 w-px bg-slate-200"></div>
-            <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl overflow-x-auto">
-              <HeaderDownloadBtn onClick={() => handleDownloadCurrentMenu('excel')} icon={<Download size={14} />} label="Excel" color="text-green-600" />
-              {currentUserProfile?.role === 'superadmin' && (
-                <HeaderDownloadBtn onClick={() => handleDownloadCurrentMenu('word')} icon={<FileText size={14} />} label="Word" color="text-gold-600" />
-              )}
-              <HeaderDownloadBtn onClick={() => handleDownloadCurrentMenu('pdf')} icon={<Printer size={14} />} label="PDF" color="text-red-600" />
-            </div>
+            {activeTab !== 'statistik' && (
+              <>
+                <div className="hidden lg:block h-8 w-px bg-slate-200"></div>
+                <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl overflow-x-auto">
+                  <HeaderDownloadBtn onClick={() => handleDownloadCurrentMenu('excel')} icon={<Download size={14} />} label="Excel" color="text-green-600" />
+                  {currentUserProfile?.role === 'superadmin' && (
+                    <HeaderDownloadBtn onClick={() => handleDownloadCurrentMenu('word')} icon={<FileText size={14} />} label="Word" color="text-gold-600" />
+                  )}
+                  <HeaderDownloadBtn onClick={() => handleDownloadCurrentMenu('pdf')} icon={<Printer size={14} />} label="PDF" color="text-red-600" />
+                </div>
+              </>
+            )}
           </div>
           <div className="flex items-center space-x-2 lg:space-x-4">
             {currentUserProfile?.role === 'superadmin' && (
@@ -5232,6 +5238,15 @@ const chartData = useMemo(() => {
                     </table>
                   </div>
                 </div>
+              )}
+
+              {activeTab === 'statistik' && (
+                <StatistikJemaat
+                  churches={churches}
+                  appSettings={appSettings}
+                  isAuthorized={Boolean(currentUserProfile && (currentUserProfile.role === 'superadmin' || currentUserProfile.role === 'staff'))}
+                  onRequestLogin={() => setShowLoginModal(true)}
+                />
               )}
 
               {(activeTab === 'laporan' || activeTab === 'pelean' || activeTab === 'alaman' || activeTab === 'perorangan') && (

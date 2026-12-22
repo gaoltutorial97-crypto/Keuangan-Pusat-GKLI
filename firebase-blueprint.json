@@ -6,9 +6,10 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "nama": { "type": "string" },
-        "resort": { "type": "string" },
-        "wa": { "type": "string" },
+        "nama": { "type": "string", "maxLength": 500 },
+        "resort": { "type": "string", "maxLength": 500 },
+        "wilayah": { "type": "string", "maxLength": 200 },
+        "wa": { "type": "string", "maxLength": 40 },
         "order": { "type": "number" }
       },
       "required": ["nama", "resort"]
@@ -27,6 +28,101 @@
         "tanggal": { "type": "string", "format": "date-time" }
       },
       "required": ["gerejaId", "kategori", "periode"]
+    },
+    "Distribution": {
+      "title": "Distribution",
+      "description": "Literature distribution quantities per church and period",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "gerejaId": { "type": "string" },
+        "periode": { "type": "string" },
+        "details": { "type": "object" },
+        "tanggal": { "type": "string" }
+      },
+      "required": ["gerejaId", "periode"]
+    },
+    "Family": {
+      "title": "Family",
+      "description": "Kartu Keluarga (KK) household record for a congregation",
+      "type": "object",
+      "properties": {
+        "gerejaId": { "type": "string", "maxLength": 256 },
+        "noKK": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{16})$" },
+        "kepalaKeluarga": { "type": "string", "maxLength": 200 },
+        "alamat": { "type": "string", "maxLength": 500 },
+        "rtRw": { "type": "string", "maxLength": 30 },
+        "kelurahan": { "type": "string", "maxLength": 120 },
+        "kecamatan": { "type": "string", "maxLength": 120 },
+        "kabupaten": { "type": "string", "maxLength": 120 },
+        "provinsi": { "type": "string", "maxLength": 120 },
+        "kodePos": { "type": "string", "maxLength": 12 },
+        "source": { "type": "string", "enum": ["admin", "public_form"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gerejaId", "kepalaKeluarga", "source", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Individual congregation member record with ecclesiastical metadata",
+      "type": "object",
+      "properties": {
+        "gerejaId": { "type": "string", "maxLength": 256 },
+        "familyId": { "type": "string", "maxLength": 256 },
+        "nik": { "type": "string", "maxLength": 20, "pattern": "^(|[0-9]{16})$" },
+        "namaLengkap": { "type": "string", "maxLength": 200 },
+        "jenisKelamin": { "type": "string", "enum": ["Laki-laki", "Perempuan"] },
+        "tempatLahir": { "type": "string", "maxLength": 120 },
+        "tanggalLahir": { "type": "string", "maxLength": 20 },
+        "hubunganKeluarga": { "type": "string", "maxLength": 80 },
+        "agama": { "type": "string", "maxLength": 60 },
+        "statusPerkawinan": { "type": "string", "enum": ["Belum Kawin", "Kawin", "Cerai Hidup", "Cerai Mati"] },
+        "pendidikan": { "type": "string", "maxLength": 100 },
+        "pekerjaan": { "type": "string", "maxLength": 150 },
+        "statusBaptis": { "type": "string", "enum": ["Sudah", "Belum"] },
+        "tanggalBaptis": { "type": "string", "maxLength": 20 },
+        "statusSidi": { "type": "string", "enum": ["Sudah", "Belum"] },
+        "tanggalSidi": { "type": "string", "maxLength": 20 },
+        "kategori": { "type": "string", "enum": ["ASM", "Pemuda", "Bapak", "Ibu", "Lansia"] },
+        "statusKeaktifan": { "type": "string", "enum": ["Aktif", "Tidak Aktif", "Pindah", "Meninggal"] },
+        "statusMutasi": { "type": "string", "enum": ["Tetap", "Masuk", "Keluar", "Meninggal"] },
+        "tanggalMutasi": { "type": "string", "maxLength": 20 },
+        "catatanMutasi": { "type": "string", "maxLength": 500 },
+        "alamat": { "type": "string", "maxLength": 500 },
+        "noHp": { "type": "string", "maxLength": 30 },
+        "source": { "type": "string", "enum": ["admin", "public_form"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gerejaId", "namaLengkap", "jenisKelamin", "statusPerkawinan", "statusBaptis", "statusSidi", "kategori", "statusKeaktifan", "statusMutasi", "source", "createdAt", "updatedAt"]
+    },
+    "ChurchOfficial": {
+      "title": "ChurchOfficial",
+      "description": "Pastor, Elder (Penatua), and church minister record with automatic 65-year retirement date",
+      "type": "object",
+      "properties": {
+        "gerejaId": { "type": "string", "maxLength": 256 },
+        "memberId": { "type": "string", "maxLength": 256 },
+        "jabatan": { "type": "string", "enum": ["Pendeta", "Penatua", "Evangelist", "Diakonia", "Bibelvrouw"] },
+        "namaLengkap": { "type": "string", "maxLength": 200 },
+        "gelar": { "type": "string", "maxLength": 100 },
+        "jenisKelamin": { "type": "string", "enum": ["Laki-laki", "Perempuan"] },
+        "tempatLahir": { "type": "string", "maxLength": 120 },
+        "tanggalLahir": { "type": "string", "maxLength": 20 },
+        "tanggalTahbisan": { "type": "string", "maxLength": 20 },
+        "usiaPensiun": { "type": "number" },
+        "tanggalPensiun": { "type": "string", "maxLength": 20 },
+        "pensiunManualOverride": { "type": "boolean" },
+        "statusPelayanan": { "type": "string", "enum": ["Aktif", "Pensiun", "Emeritus", "Mutasi", "Meninggal"] },
+        "noHp": { "type": "string", "maxLength": 30 },
+        "alamat": { "type": "string", "maxLength": 500 },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "enum": ["admin", "public_form"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gerejaId", "jabatan", "namaLengkap", "jenisKelamin", "tanggalLahir", "usiaPensiun", "tanggalPensiun", "statusPelayanan", "source", "createdAt", "updatedAt"]
     },
     "AppSettings": {
       "title": "AppSettings",
@@ -77,6 +173,22 @@
     "/payments/{paymentId}": {
       "schema": "Payment",
       "description": "Collection of payment records"
+    },
+    "/distributions/{distId}": {
+      "schema": "Distribution",
+      "description": "Literature distribution records"
+    },
+    "/families/{familyId}": {
+      "schema": "Family",
+      "description": "Kartu Keluarga (KK) records per congregation"
+    },
+    "/members/{memberId}": {
+      "schema": "Member",
+      "description": "Individual congregation member statistics"
+    },
+    "/church_officials/{officialId}": {
+      "schema": "ChurchOfficial",
+      "description": "Pastors, Elders, and church ministers with 65-year retirement tracking"
     },
     "/settings/config": {
       "schema": "AppSettings",

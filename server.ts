@@ -37,7 +37,12 @@ app.use(cors());
 app.use(helmet({
   contentSecurityPolicy: false, // Vite needs this disabled for dev
 }));
-app.use(express.json());
+app.use((req, res, next) => {
+  if (req.path === '/api/scan-document') {
+    return next();
+  }
+  return express.json()(req, res, next);
+});
 
 const PORT = 3000;
 
@@ -46,7 +51,10 @@ const firebaseApp = initializeApp(firebaseConfig);
 const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
 
 // Initialize Gemini
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+});
 
 async function generateAndSendDailyDevotion() {
   console.log('[CRON] Men-generate Renungan Harian...');
@@ -527,6 +535,278 @@ app.post('/api/cron/devotion', async (req, res) => {
     res.json({ message: 'Renungan Harian berhasil di-generate', content });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// Helper sanitizers for KK/KTP OCR output
+function cleanDigits16(val: unknown): string {
+  const digits = String(val ?? '').replace(/[^0-9]/g, '');
+  return digits.length === 16 ? digits : digits.slice(0, 16);
+}
+
+function normalizeOcrDate(val: unknown): string {
+  const s = String(val ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  const monthMap: Record<string, string> = {
+    januari: '01', jan: '01', februari: '02', feb: '02', maret: '03', mar: '03',
+    april: '04', apr: '04', mei: '05', may: '05', juni: '06', jun: '06',
+    juli: '07', jul: '07', agustus: '08', agu: '08', agt: '08', aug: '08',
+    september: '09', sep: '09', sept: '09', oktober: '10', okt: '10', oct: '10',
+    november: '11', nov: '11', desember: '12', des: '12', dec: '12',
+  };
+  const m = s.toLowerCase().match(/(\d{1,2})\s+([a-z]+)\s+(\d{4})/);
+  if (m && monthMap[m[2]]) {
+    return `${m[3]}-${monthMap[m[2]]}-${m[1].padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function normalizeGender(val: unknown): 'Laki-laki' | 'Perempuan' {
+  const s = String(val ?? '').toLowerCase();
+  if (s.includes('perempuan') || s.includes('wanita') || s === 'p' || s === 'f') return 'Perempuan';
+  return 'Laki-laki';
+}
+
+function normalizeMarital(val: unknown): 'Belum Kawin' | 'Kawin' | 'Cerai Hidup' | 'Cerai Mati' {
+  const s = String(val ?? '').toLowerCase();
+  if (s.includes('cerai mati') || s.includes('janda') || s.includes('duda')) return 'Cerai Mati';
+  if (s.includes('cerai hidup') || s.includes('cerai')) return 'Cerai Hidup';
+  if (s.includes('belum')) return 'Belum Kawin';
+  if (s.includes('kawin') || s.includes('menikah')) return 'Kawin';
+  return 'Belum Kawin';
+}
+
+function suggestOcrCategory(birthDate: string, gender: 'Laki-laki' | 'Perempuan', marital: string): 'ASM' | 'Pemuda' | 'Bapak' | 'Ibu' | 'Lansia' {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
+    const [y, m, d] = birthDate.split('-').map(Number);
+    const now = new Date();
+    let age = now.getFullYear() - y;
+    const md = now.getMonth() + 1 - m;
+    if (md < 0 || (md === 0 && now.getDate() < d)) age -= 1;
+    if (age <= 12) return 'ASM';
+    if (age >= 60) return 'Lansia';
+    if (marital === 'Kawin' || marital === 'Cerai Hidup' || marital === 'Cerai Mati' || age >= 30) {
+      return gender === 'Perempuan' ? 'Ibu' : 'Bapak';
+    }
+    return 'Pemuda';
+  }
+  if (marital === 'Kawin' || marital === 'Cerai Hidup' || marital === 'Cerai Mati') {
+    return gender === 'Perempuan' ? 'Ibu' : 'Bapak';
+  }
+  return 'Pemuda';
+}
+
+// 9. Server-side KK & KTP OCR Scanner via Gemini Vision Interactions API
+app.post('/api/scan-document', express.json({ limit: '15mb' }), async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        error: 'Layanan pemindai dokumen belum aktif. Pastikan GEMINI_API_KEY telah diatur pada Settings > Secrets.',
+      });
+    }
+
+    const { docType, mimeType, imageBase64 } = req.body || {};
+    if (docType !== 'kk' && docType !== 'ktp') {
+      return res.status(400).json({ error: 'Jenis dokumen harus berupa "kk" atau "ktp".' });
+    }
+
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (typeof mimeType !== 'string' || !allowedMimes.includes(mimeType)) {
+      return res.status(400).json({ error: 'Format gambar harus JPEG, PNG, atau WebP.' });
+    }
+
+    if (typeof imageBase64 !== 'string' || imageBase64.length < 100) {
+      return res.status(400).json({ error: 'Data gambar tidak valid atau kosong.' });
+    }
+
+    // Strip possible data URI prefix and enforce size bound (max ~10MB binary)
+    const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z]+;base64,/, '');
+    const estimatedBytes = Math.ceil((cleanBase64.length * 3) / 4);
+    if (estimatedBytes > 12 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Ukuran gambar terlalu besar. Maksimal 10 MB setelah kompresi.' });
+    }
+
+    const promptInstruction =
+      docType === 'kk'
+        ? `Baca dan ekstrak SELURUH data dari foto Kartu Keluarga (KK) Indonesia ini secara akurat.
+- Ekstrak Nomor KK (16 digit angka saja tanpa spasi).
+- Ekstrak Nama Kepala Keluarga dan alamat lengkap (alamat jalan/dusun, RT/RW, desa/kelurahan, kecamatan, kabupaten/kota, provinsi, kode pos).
+- Ekstrak SETIAP baris anggota keluarga yang tertera pada tabel KK (jangan ada baris yang terlewat).
+- Gabungkan informasi dari tabel atas (nama lengkap, NIK, jenis kelamin, tempat lahir, tanggal lahir, agama, pendidikan, jenis pekerjaan) dan tabel bawah (status perkawinan, status hubungan dalam keluarga).
+- Format tanggal lahir menjadi YYYY-MM-DD jika terbaca, atau string kosong jika buram/tidak ada.
+- Jika suatu kolom tidak terbaca jelas, isi string kosong "" jangan menebak angka acak.`
+        : `Baca dan ekstrak data dari foto KTP (Kartu Tanda Penduduk) Indonesia ini secara akurat.
+- Ekstrak NIK (16 digit angka saja tanpa spasi).
+- Ekstrak Nama Lengkap, Tempat Lahir, Tanggal Lahir (format YYYY-MM-DD), Jenis Kelamin, Agama, Status Perkawinan, Pekerjaan, dan Alamat lengkap (jalan/dusun, RT/RW, kel/desa, kecamatan, kabupaten/kota, provinsi).
+- Masukkan sebagai satu elemen di array members, dan isi kepalaKeluarga dengan nama lengkap tersebut.
+- Jika suatu kolom tidak terbaca jelas, isi string kosong "" jangan mengarang data.`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      store: false,
+      system_instruction:
+        'Anda adalah sistem OCR dokumen kependudukan Indonesia yang sangat teliti untuk administrasi gereja GKLI. Ekstrak hanya teks yang benar-benar terlihat pada gambar dalam JSON sesuai skema.',
+      input: [
+        {
+          type: 'image',
+          mime_type: mimeType,
+          data: cleanBase64,
+        },
+        {
+          type: 'text',
+          text: promptInstruction,
+        },
+      ],
+      generation_config: {
+        thinking_level: 'low',
+      },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            noKK: { type: 'string' },
+            kepalaKeluarga: { type: 'string' },
+            alamat: { type: 'string' },
+            rtRw: { type: 'string' },
+            kelurahan: { type: 'string' },
+            kecamatan: { type: 'string' },
+            kabupaten: { type: 'string' },
+            provinsi: { type: 'string' },
+            kodePos: { type: 'string' },
+            confidenceNote: { type: 'string' },
+            members: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  nik: { type: 'string' },
+                  namaLengkap: { type: 'string' },
+                  jenisKelamin: { type: 'string' },
+                  tempatLahir: { type: 'string' },
+                  tanggalLahir: { type: 'string' },
+                  hubunganKeluarga: { type: 'string' },
+                  agama: { type: 'string' },
+                  statusPerkawinan: { type: 'string' },
+                  pendidikan: { type: 'string' },
+                  pekerjaan: { type: 'string' },
+                },
+                required: ['namaLengkap'],
+              },
+            },
+          },
+          required: ['members'],
+        },
+      },
+    });
+
+    const rawText = interaction.output_text?.trim() || '';
+    if (!rawText) {
+      return res.status(502).json({ error: 'Model AI tidak mengembalikan hasil pembacaan. Coba unggah foto yang lebih terang dan jelas.' });
+    }
+
+    let parsed: any;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        return res.status(502).json({ error: 'Format hasil pembacaan dokumen tidak valid. Silakan foto ulang dengan posisi lurus dan jelas.' });
+      }
+      parsed = JSON.parse(jsonMatch[0]);
+    }
+
+    const addressFull = [
+      parsed.alamat || '',
+      parsed.rtRw ? `RT/RW ${parsed.rtRw}` : '',
+      parsed.kelurahan || '',
+      parsed.kecamatan || '',
+      parsed.kabupaten || '',
+      parsed.provinsi || '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const rawMembers = Array.isArray(parsed.members) ? parsed.members : [];
+    const normalizedMembers = rawMembers
+      .filter((m: any) => m && String(m.namaLengkap || '').trim().length > 0)
+      .map((m: any) => {
+        const nik = cleanDigits16(m.nik);
+        const gender = normalizeGender(m.jenisKelamin);
+        const tglLahir = normalizeOcrDate(m.tanggalLahir);
+        const marital = normalizeMarital(m.statusPerkawinan);
+        const kategori = suggestOcrCategory(tglLahir, gender, marital);
+        return {
+          nik,
+          namaLengkap: String(m.namaLengkap || '').trim().slice(0, 200),
+          jenisKelamin: gender,
+          tempatLahir: String(m.tempatLahir || '').trim().slice(0, 120),
+          tanggalLahir: tglLahir,
+          hubunganKeluarga: String(m.hubunganKeluarga || (docType === 'ktp' ? 'Kepala Keluarga' : '')).trim().slice(0, 80),
+          agama: String(m.agama || 'Kristen').trim().slice(0, 60),
+          statusPerkawinan: marital,
+          pendidikan: String(m.pendidikan || '').trim().slice(0, 100),
+          pekerjaan: String(m.pekerjaan || '').trim().slice(0, 150),
+          statusBaptis: 'Sudah' as const,
+          tanggalBaptis: '',
+          statusSidi: kategori === 'ASM' ? ('Belum' as const) : ('Sudah' as const),
+          tanggalSidi: '',
+          kategori,
+          statusKeaktifan: 'Aktif' as const,
+          statusMutasi: 'Tetap' as const,
+          tanggalMutasi: '',
+          catatanMutasi: '',
+          alamat: addressFull.slice(0, 500),
+          noHp: '',
+        };
+      });
+
+    if (normalizedMembers.length === 0) {
+      return res.status(422).json({
+        error: 'Tidak ada data nama/anggota yang berhasil terbaca dari foto. Pastikan foto tidak terpotong, fokus, dan pencahayaan cukup.',
+      });
+    }
+
+    const kepala = String(parsed.kepalaKeluarga || normalizedMembers[0]?.namaLengkap || '').trim().slice(0, 200);
+
+    return res.json({
+      success: true,
+      docType,
+      family: {
+        noKK: docType === 'kk' ? cleanDigits16(parsed.noKK) : '',
+        kepalaKeluarga: kepala,
+        alamat: String(parsed.alamat || '').trim().slice(0, 500),
+        rtRw: String(parsed.rtRw || '').trim().slice(0, 30),
+        kelurahan: String(parsed.kelurahan || '').trim().slice(0, 120),
+        kecamatan: String(parsed.kecamatan || '').trim().slice(0, 120),
+        kabupaten: String(parsed.kabupaten || '').trim().slice(0, 120),
+        provinsi: String(parsed.provinsi || '').trim().slice(0, 120),
+        kodePos: String(parsed.kodePos || '').replace(/[^0-9]/g, '').slice(0, 12),
+      },
+      members: normalizedMembers,
+      confidenceNote: String(parsed.confidenceNote || '').slice(0, 300),
+    });
+  } catch (err: any) {
+    console.error('OCR Scan Error:', err?.message || err);
+    const status = err?.status || err?.response?.status || 500;
+    if (status === 429) {
+      return res.status(429).json({
+        error: 'Kuota layanan pemindai dokumen sedang penuh. Silakan coba beberapa saat lagi atau periksa paket API key di Settings > Secrets.',
+      });
+    }
+    if (status === 401 || status === 403) {
+      return res.status(status).json({
+        error: 'Kunci API pemindai dokumen tidak valid atau tidak memiliki izin. Silakan periksa GEMINI_API_KEY di Settings > Secrets.',
+      });
+    }
+    return res.status(500).json({
+      error: err?.message || 'Terjadi kesalahan saat memproses pemindaian dokumen.',
+    });
   }
 });
 
