@@ -2764,7 +2764,7 @@ const chartData = useMemo(() => {
                   ` : '')}
                 </div>
                 <br/><br/><br/><br/>
-                <p style="margin: 0; font-weight: bold; text-decoration: underline; position: relative; z-index: 10;">Pdt. Lamris Malau, M.Th.</p>
+                <p style="margin: 0; font-weight: bold; text-decoration: underline; position: relative; z-index: 10;">Pdt. Anton Ben Gurion Hutagalung, S.Th</p>
                 <p style="margin: 0; font-size: 9pt; position: relative; z-index: 10;">Sekretaris Jenderal</p>
               </td>
             </tr>
@@ -2986,7 +2986,7 @@ const chartData = useMemo(() => {
                 <p><b>Pucuk Pimpinan GKLI</b></p>
                 <p><i>A.n Bishop</i></p>
                 <br/><br/><br/>
-                <p><b><u>Pdt. Lamris Malau, M.Th.</u></b></p>
+                <p><b><u>Pdt. Anton Ben Gurion Hutagalung, S.Th</u></b></p>
                 <p>Sekretaris Jenderal</p>
               </td>
             </tr>
@@ -3492,7 +3492,7 @@ const chartData = useMemo(() => {
                         )
                       )}
                     </div>
-                    <p className="font-bold underline text-center relative z-20 leading-tight text-[15px] mt-8">Pdt. Lamris Malau, M.Th.</p>
+                    <p className="font-bold underline text-center relative z-20 leading-tight text-[15px] mt-8">Pdt. Anton Ben Gurion Hutagalung, S.Th</p>
                     <p className="text-center relative z-20 leading-none text-[13px]">Sekretaris Jenderal</p>
                   </div>
                 </div>
@@ -3704,7 +3704,7 @@ const chartData = useMemo(() => {
                         )
                       )}
                     </div>
-                    <p className="font-bold underline text-center relative z-20 leading-tight text-[15px] mt-6">Pdt. Lamris Malau, M.Th.</p>
+                    <p className="font-bold underline text-center relative z-20 leading-tight text-[15px] mt-6">Pdt. Anton Ben Gurion Hutagalung, S.Th</p>
                     <p className="text-center relative z-20 leading-none text-[13px]">Sekretaris Jenderal</p>
                   </div>
                 </div>
