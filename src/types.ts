@@ -22,6 +22,8 @@ export interface Payment {
   tanggal: string;
   receiptSent?: boolean;
   receiptSentAt?: string;
+  nomorSurat?: number;
+  nomorSuratVersion?: number;
   buktiTransfer?: string;
   buktiTransferBase64?: string;
 }

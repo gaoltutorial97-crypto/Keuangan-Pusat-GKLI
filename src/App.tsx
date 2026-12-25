@@ -2167,16 +2167,28 @@ const chartData = useMemo(() => {
     }
   };
 
+  const CURRENT_NOMOR_SURAT_VERSION = 2;
+  const formatNomorSurat = (num: number) => String(num).padStart(2, '0');
+  const getNextNomorSuratNumber = () => {
+    const maxNomorSurat = payments.reduce((max, p) => {
+      if (p.receiptSent && p.nomorSuratVersion === CURRENT_NOMOR_SURAT_VERSION && typeof p.nomorSurat === 'number') {
+        return Math.max(max, p.nomorSurat);
+      }
+      return max;
+    }, 0);
+    return maxNomorSurat + 1;
+  };
+
   const handleMarkPaymentsAsSent = async (paymentIds: string[]) => {
     try {
-      const maxNomorSurat = payments.reduce((max, p) => Math.max(max, p.nomorSurat || 1956), 1956);
-      const nextNomorSurat = maxNomorSurat + 1;
+      const nextNomorSurat = getNextNomorSuratNumber();
 
       for (const id of paymentIds) {
         await updateDoc(doc(db, 'payments', id), { 
           receiptSent: true,
           receiptSentAt: new Date().toISOString(),
-          nomorSurat: nextNomorSurat
+          nomorSurat: nextNomorSurat,
+          nomorSuratVersion: CURRENT_NOMOR_SURAT_VERSION
         });
       }
     } catch (err: any) {
@@ -3050,11 +3062,10 @@ const chartData = useMemo(() => {
   const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
 
   const getNomorSurat = (item: any) => {
-    const base = 1956;
-    const maxNomorSurat = payments.reduce((max, p) => Math.max(max, p.nomorSurat || base), base);
-    
-    // For pending/preview letters, show what the NEXT number will be
-    if (printType === 'penerimaan' || printType === 'tunggakan') return (maxNomorSurat + 1).toLocaleString('id-ID');
+    // For pending/preview letters, show what the NEXT number will be (reset series starting from 01)
+    if (printType === 'penerimaan' || printType === 'tunggakan') {
+      return formatNomorSurat(getNextNomorSuratNumber());
+    }
 
     // For archived letters, show the highest number among the grouped archived payments for that church & period
     if (item && item.id) {
@@ -3065,13 +3076,18 @@ const chartData = useMemo(() => {
         p.receiptSent && p.nomorSurat
       );
       if (churchArchivedPayments.length > 0) {
-        const highestChurchNomor = churchArchivedPayments.reduce((max, p) => Math.max(max, p.nomorSurat!), base);
-        return highestChurchNomor.toLocaleString('id-ID');
+        const newSeriesPayments = churchArchivedPayments.filter(p => p.nomorSuratVersion === CURRENT_NOMOR_SURAT_VERSION);
+        if (newSeriesPayments.length > 0) {
+          const highestNew = newSeriesPayments.reduce((max, p) => Math.max(max, p.nomorSurat || 0), 0);
+          return formatNomorSurat(highestNew);
+        }
+        const highestOld = churchArchivedPayments.reduce((max, p) => Math.max(max, p.nomorSurat || 0), 0);
+        return highestOld.toLocaleString('id-ID');
       }
     }
 
     // Default fallback
-    return (maxNomorSurat + 1).toLocaleString('id-ID');
+    return formatNomorSurat(getNextNomorSuratNumber());
   };
 
   const sortPaymentDetailsEntries = (cat: string, entries: [string, any][]) => {
