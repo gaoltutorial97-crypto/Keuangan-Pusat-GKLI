@@ -48,7 +48,7 @@ import {
 import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react';
 import { toJpeg } from 'html-to-image';
 import { Church, Payment, User, AppSettings, TabType, Distribution } from './types';
-import { INITIAL_CHURCHES, DEFAULT_SETTINGS, SPREADSHEET_COLUMNS, CATEGORY_LABELS } from './constants';
+import { INITIAL_CHURCHES, DEFAULT_SETTINGS, SPREADSHEET_COLUMNS, APRESIASI_REQUIREMENTS, CATEGORY_LABELS } from './constants';
 import { auth, db } from './firebase';
 import { normalizeResortName, normalizeChurchName, getChurchIdentityKey, normalizePeriode } from './utils';
 import StatistikJemaat from './components/StatistikJemaat';
@@ -1492,7 +1492,8 @@ Demikianlah surat ini kami sampaikan. Tuhan memberkati dan menyertai kita.`
         pembayaranList.forEach(p => {
           if (p.details) {
             Object.entries(p.details).forEach(([k, v]) => {
-              combinedDetails[k] = (combinedDetails[k] || 0) + (v as number || 0);
+              const normalizedKey = (kategori === 'pelean' && k === 'PGI/LWF/UEM') ? 'Reformasi' : k;
+              combinedDetails[normalizedKey] = (combinedDetails[normalizedKey] || 0) + (v as number || 0);
             });
           }
         });
@@ -1590,9 +1591,15 @@ Demikianlah surat ini kami sampaikan. Tuhan memberkati dan menyertai kita.`
 
   const lunasChurches = useMemo(() => {
     return churches.filter(church => {
-      const isLaporanLunas = dataLaporanKeuangan.find(d => d.id === church.id)?.status === 'Lunas';
-      const isPeleanLunas = dataPelean.find(d => d.id === church.id)?.status === 'Lunas';
-      const isAlamanLunas = dataAlaman.find(d => d.id === church.id)?.status === 'Lunas';
+      if (church.type === 'perorangan' || church.type === 'agg-perorangan') return false;
+      const laporanRow = dataLaporanKeuangan.find(d => d.id === church.id);
+      const peleanRow = dataPelean.find(d => d.id === church.id);
+      const alamanRow = dataAlaman.find(d => d.id === church.id);
+
+      const isLaporanLunas = laporanRow?.status === 'Lunas';
+      const isPeleanLunas = APRESIASI_REQUIREMENTS.pelean.every(col => (peleanRow?.details?.[col] || 0) > 0);
+      const isAlamanLunas = APRESIASI_REQUIREMENTS.alaman.every(col => (alamanRow?.details?.[col] || 0) > 0);
+
       return isLaporanLunas && isPeleanLunas && isAlamanLunas;
     });
   }, [churches, dataLaporanKeuangan, dataPelean, dataAlaman]);
@@ -1900,7 +1907,10 @@ const chartData = useMemo(() => {
     );
     
     // Sum of all archived payments for this exact cell
-    const sumArchived = pembayaranList.filter(p => p.receiptSent).reduce((sum, p) => sum + (p.details?.[field] || 0), 0);
+    const sumArchived = pembayaranList.filter(p => p.receiptSent).reduce((sum, p) => {
+      const legacyVal = (kategori === 'pelean' && field === 'Reformasi') ? (p.details?.['PGI/LWF/UEM'] || 0) : 0;
+      return sum + (p.details?.[field] || 0) + legacyVal;
+    }, 0);
     
     // Calculate what the unarchived portion needs to be to match the total the user typed
     const neededUnarchivedPart = rawNum - sumArchived;
@@ -1935,7 +1945,10 @@ const chartData = useMemo(() => {
 
     if (targetPayment) {
       // Use the neededUnarchivedPart for the pending receipt
-      const updatedDetails = { ...targetPayment.details, [field]: neededUnarchivedPart };
+      const updatedDetails: Record<string, any> = { ...targetPayment.details, [field]: neededUnarchivedPart };
+      if (kategori === 'pelean' && field === 'Reformasi' && 'PGI/LWF/UEM' in updatedDetails) {
+        delete updatedDetails['PGI/LWF/UEM'];
+      }
       const updatedJumlah = Object.values(updatedDetails).reduce((sum: number, val: any) => sum + ((val as number) || 0), 0);
       await updateDoc(doc(db, 'payments', targetPayment.id), {
         details: updatedDetails,
@@ -2736,7 +2749,7 @@ const chartData = useMemo(() => {
               <td class="text-center">${idx + 1}</td>
               <td class="font-bold">${c.nama}</td>
               <td class="text-center">${c.resort || '-'}</td>
-              <td class="text-center font-bold" style="color: #10b981; background-color: #ecfdf5;">Lunas 100%</td>
+              <td class="text-center font-bold" style="color: #10b981; background-color: #ecfdf5;">Syarat Terpenuhi</td>
             </tr>
           `;
         });
@@ -2979,7 +2992,7 @@ const chartData = useMemo(() => {
               <td class="text-center">${idx + 1}</td>
               <td><b>${c.nama}</b></td>
               <td class="text-center">${c.resort || '-'}</td>
-              <td class="text-center text-center font-bold" style="color: #047857; background-color: #d1fae5;">Lunas 100%</td>
+              <td class="text-center text-center font-bold" style="color: #047857; background-color: #d1fae5;">Syarat Terpenuhi</td>
             </tr>
           `;
         });
@@ -3739,6 +3752,58 @@ const chartData = useMemo(() => {
                   Bishop: Pdt. Jon Albert Saragih, M.Th. Hp. 081376987167 – Email: jon.albert98@yahoo.com – Sekjen: Pdt. Lamris Malau, M.Th. Hp. 085278577148 – Email: lamrismalau29@gmail.com
                 </div>
               </div>
+            ) : printType === 'sertifikat' && printData ? (
+              <div className="p-8 border-[6px] border-double border-gold-600 rounded-xl bg-white text-center text-black space-y-6" style={{ pageBreakInside: 'avoid' }}>
+                {templates.kopSurat ? (
+                  <div className="w-full text-center pb-3 border-b-2 border-gold-500">
+                    <img src={templates.kopSurat} alt="Kop Surat" className="w-full max-h-[140px] object-contain mx-auto" />
+                  </div>
+                ) : (
+                  <div className="pb-3 border-b-2 border-gold-500">
+                    <h1 className="text-2xl font-bold tracking-widest uppercase text-slate-900">Gereja Kristen Luther Indonesia</h1>
+                    <p className="text-xs font-semibold text-gold-700 tracking-wider uppercase mt-1">Kantor Pusat – Sihabonghabong, Humbang Hasundutan</p>
+                  </div>
+                )}
+
+                <div className="pt-2 space-y-2">
+                  <p className="text-xs font-bold tracking-[0.35em] uppercase text-gold-700">Piagam Penghargaan</p>
+                  <h2 className="text-4xl font-bold tracking-wide text-slate-900 underline decoration-gold-500 underline-offset-8">APRESIASI JEMAAT</h2>
+                  <p className="text-sm italic text-slate-600 pt-2">Diberikan dengan penuh hormat dan ucapan syukur kepada:</p>
+                </div>
+
+                <div className="py-3">
+                  <h3 className="text-3xl font-black text-slate-900 uppercase">GKLI {String(printData.nama || '').replace(/^GKLI\s*/i, '')}</h3>
+                  <p className="text-base font-semibold text-slate-700 mt-1">Resort {printData.resort || '-'}{printData.wilayah ? ` · ${printData.wilayah}` : ''}</p>
+                </div>
+
+                <p className="max-w-2xl mx-auto text-[14.5px] leading-relaxed text-slate-800">
+                  Atas kesetiaan dan kedisiplinan dalam memenuhi kewajiban administrasi dan persembahan pada <b>{printData.periode || periodeAktif}</b>, meliputi:
+                  <b> Persembahan II</b> (Januari–Desember), <b>Persembahan Khusus</b> (Pendidikan, Zending, Ulang Tahun, Reformasi, dan Diakonia), serta <b>Pembayaran Literatur</b> (Almanak, Kalender, dan Evangelium Edisi 1, 2, dan 3).
+                </p>
+
+                <p className="text-sm italic text-slate-600">
+                  Kiranya Tuhan Yesus Kristus, Kepala Gereja, senantiasa memberkati pelayanan dan persekutuan Jemaat.
+                </p>
+
+                <div className="flex justify-center pt-4">
+                  <div className="w-80 text-center leading-snug">
+                    <p className="text-[13.5px]">Sihabonghabong, {today}</p>
+                    <p className="font-bold text-[13.5px]">Pucuk Pimpinan GKLI</p>
+                    <p className="italic text-[13px]">A.n. Bishop</p>
+                    <div className="h-24 flex items-center justify-center my-1">
+                      {templates.stempelTerimaKasih && (
+                        <img
+                          src={templates.stempelTerimaKasih}
+                          alt="Stempel & Tanda Tangan"
+                          className="max-h-24 w-auto object-contain mix-blend-multiply opacity-95"
+                        />
+                      )}
+                    </div>
+                    <p className="font-bold underline text-[15px]">Pdt. Anton Ben Gurion Hutagalung, S.Th</p>
+                    <p className="text-[13px]">Sekretaris Jenderal</p>
+                  </div>
+                </div>
+              </div>
             ) : null}
         </div>
           </div>
@@ -4297,7 +4362,7 @@ const chartData = useMemo(() => {
                                     
                                     const SPREADSHEET_COLUMNS = {
                                       laporan: ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'],
-                                      pelean: ['Pendidikan', 'Ulang Tahun', 'PGI/LWF/UEM', 'Zending', 'Pensiun', 'Diakonia', 'Persembahan Sinode XXXII'],
+                                      pelean: ['Pendidikan', 'Ulang Tahun', 'Reformasi', 'Zending', 'Pensiun', 'Diakonia', 'Persembahan Sinode XXXII'],
                                       alaman: ['Almanak', 'Kalender', 'Evang. Edisi 1', 'Evang. Edisi 2', 'Evang. Edisi 3', 'Buku SKM', 'Buku Ende', 'Agenda Batak', 'Agenda Indonesia', 'Confesi Ausburg']
                                     };
                                     
@@ -4318,7 +4383,13 @@ const chartData = useMemo(() => {
 
                                       Object.entries(SPREADSHEET_COLUMNS).forEach(([cat, cols]) => {
                                         const payment = payments.find(p => p.gerejaId === church.id && p.kategori === cat && p.periode === currentPeriod);
-                                        let unpaid = cols.filter(col => !payment || !payment.details[col] || payment.details[col] === 0);
+                                        let unpaid = cols.filter(col => {
+                                          if (!payment || !payment.details) return true;
+                                          const val = (cat === 'pelean' && col === 'Reformasi')
+                                            ? ((payment.details['Reformasi'] || 0) + (payment.details['PGI/LWF/UEM'] || 0))
+                                            : (payment.details[col] || 0);
+                                          return val === 0;
+                                        });
                                         
                                         if (cat === 'laporan') {
                                           unpaid = unpaid.filter(col => {
@@ -4744,7 +4815,7 @@ const chartData = useMemo(() => {
                         </div>
                         <div>
                           <h2 className="judul-h1 text-white uppercase tracking-tighter">Prestasi Administrasi</h2>
-                          <p className="text-slate-400 font-medium text-sm lg:text-base">Penghargaan untuk Jemaat dengan kedisiplinan setoran 100% pada periode {periodeAktif}</p>
+                          <p className="text-slate-400 font-medium text-sm lg:text-base">Penghargaan untuk Jemaat yang memenuhi syarat Apresiasi pada periode {periodeAktif}</p>
                         </div>
                       </div>
                       <div className="hidden lg:block text-right">
@@ -4753,9 +4824,25 @@ const chartData = useMemo(() => {
                     </div>
                   </div>
 
+                  <div className="bg-white rounded-xl border border-slate-200 p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                      <p className="font-bold text-slate-800 uppercase tracking-wider mb-1">1. Persembahan II</p>
+                      <p className="text-slate-600">Lunas seluruh 12 bulan (Jan – Des).</p>
+                    </div>
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                      <p className="font-bold text-slate-800 uppercase tracking-wider mb-1">2. Persembahan Khusus Wajib</p>
+                      <p className="text-slate-600">Pendidikan, Zending, Ulang Tahun, Reformasi, Diakonia.</p>
+                    </div>
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                      <p className="font-bold text-slate-800 uppercase tracking-wider mb-1">3. Pembayaran Literatur Wajib</p>
+                      <p className="text-slate-600">Almanak, Kalender, Evangelium (Edisi 1, 2, dan 3).</p>
+                    </div>
+                  </div>
+
                   <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-                    <div className="p-6 border-b border-slate-100">
-                      <h3 className="judul-h3">Jemaat Berprestasi (Lunas Seluruhnya)</h3>
+                    <div className="p-6 border-b border-slate-100 flex items-center justify-between gap-4">
+                      <h3 className="judul-h3">Jemaat Berprestasi (Syarat Apresiasi Terpenuhi)</h3>
+                      <span className="text-xs font-bold text-slate-500">{lunasChurches.length} Jemaat</span>
                     </div>
                     <div className="p-6">
                       {lunasChurches.length === 0 ? (
@@ -4763,7 +4850,7 @@ const chartData = useMemo(() => {
                           <div className="bg-slate-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
                             <Award size={32} className="text-slate-300" />
                           </div>
-                          <p className="text-slate-500">Belum ada jemaat yang lunas seluruhnya untuk periode ini.</p>
+                          <p className="text-slate-500">Belum ada jemaat yang memenuhi seluruh syarat Apresiasi untuk periode ini.</p>
                         </div>
                       ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -4773,7 +4860,7 @@ const chartData = useMemo(() => {
                                 <div className="bg-yellow-50 p-2 rounded-lg text-yellow-600">
                                   <Award size={24} />
                                 </div>
-                                <span className="bg-green-100 text-green-700 text-[10px] font-bold px-2 py-1 rounded-full uppercase">Lunas 100%</span>
+                                <span className="bg-green-100 text-green-700 text-[10px] font-bold px-2 py-1 rounded-full uppercase">Syarat Terpenuhi</span>
                               </div>
                               <h4 className="font-bold text-slate-800 mb-1">{church.nama}</h4>
                               <p className="text-xs text-slate-500 mb-4">Resort {church.resort}</p>

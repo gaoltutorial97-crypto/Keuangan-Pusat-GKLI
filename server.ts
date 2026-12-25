@@ -22,7 +22,7 @@ import firebaseConfig from './firebase-applet-config.json' with { type: 'json' }
 // Constants
 const SPREADSHEET_COLUMNS = {
   laporan: ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'],
-  pelean: ['Pendidikan', 'Ulang Tahun', 'PGI/LWF/UEM', 'Zending', 'Pensiun', 'Diakonia'],
+  pelean: ['Pendidikan', 'Ulang Tahun', 'Reformasi', 'Zending', 'Pensiun', 'Diakonia'],
   alaman: ['Almanak', 'Kalender', 'Evang. Edisi 1', 'Evang. Edisi 2', 'Evang. Edisi 3', 'Buku SKM', 'Buku Ende', 'Agenda Batak', 'Agenda Indonesia', 'Confesi Ausburg']
 };
 
